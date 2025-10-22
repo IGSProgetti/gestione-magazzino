@@ -1411,13 +1411,22 @@ const GestioneMagazzino = () => {
 
     {/* Filtro Data */}
     <div className="bg-white p-4 rounded-lg shadow-md">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Data Consegna</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Data Inizio</label>
           <input
             type="date"
             value={filtriAnalisi.dataInizio || ''}
-            onChange={(e) => setFiltriAnalisi({...filtriAnalisi, dataInizio: e.target.value, dataFine: e.target.value})}
+            onChange={(e) => setFiltriAnalisi({...filtriAnalisi, dataInizio: e.target.value})}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Data Fine</label>
+          <input
+            type="date"
+            value={filtriAnalisi.dataFine || ''}
+            onChange={(e) => setFiltriAnalisi({...filtriAnalisi, dataFine: e.target.value})}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -1437,10 +1446,219 @@ const GestioneMagazzino = () => {
       </div>
     </div>
 
+    {(() => {
+      // CALCOLO STATISTICHE E PROBLEMI
+      const oggi = new Date().toISOString().split('T')[0];
+      const periodoInizio = filtriAnalisi.dataInizio || '2020-01-01';
+      const periodoFine = filtriAnalisi.dataFine || '2099-12-31';
+
+      // Filtra registri nel periodo
+      const registriPeriodo = registriKm.filter(r => 
+        r.data >= periodoInizio && 
+        r.data <= periodoFine &&
+        (!filtriAnalisi.mezzo || r.mezzo === filtriAnalisi.mezzo)
+      );
+
+      // Calcola KM totali periodo
+      const kmTotaliPeriodo = registriPeriodo.reduce((sum, r) => {
+        if (r.kmPartenza && r.kmRientro) {
+          return sum + (parseFloat(r.kmRientro) - parseFloat(r.kmPartenza));
+        }
+        return sum;
+      }, 0);
+
+      // Calcola KM oggi
+      const kmOggi = registriPeriodo
+        .filter(r => r.data === oggi)
+        .reduce((sum, r) => {
+          if (r.kmPartenza && r.kmRientro) {
+            return sum + (parseFloat(r.kmRientro) - parseFloat(r.kmPartenza));
+          }
+          return sum;
+        }, 0);
+
+      // Trova tutti i problemi
+      const problemi = [];
+      
+      // Raggruppa registri per mezzo
+      const mezziUnivoci = [...new Set(registriPeriodo.map(r => r.mezzo))];
+      
+      mezziUnivoci.forEach(mezzo => {
+        const registriMezzo = registriPeriodo
+          .filter(r => r.mezzo === mezzo)
+          .sort((a, b) => new Date(a.data) - new Date(b.data));
+
+        registriMezzo.forEach((registro, index) => {
+          // Controlla se mancano dati
+          if (!registro.kmPartenza) {
+            problemi.push({
+              data: registro.data,
+              mezzo: registro.mezzo,
+              giro: registro.giro,
+              tipo: 'mancante-partenza',
+              messaggio: '🟡 KM partenza mancante',
+              gravita: 2
+            });
+          }
+          
+          if (!registro.kmRientro) {
+            problemi.push({
+              data: registro.data,
+              mezzo: registro.mezzo,
+              giro: registro.giro,
+              tipo: 'mancante-rientro',
+              messaggio: '🟡 KM rientro mancante',
+              gravita: 2
+            });
+          }
+
+          // Controlla KM non tracciati o scalati
+          if (registro.kmPartenza && index > 0) {
+            const registroPrecedente = registriMezzo[index - 1];
+            if (registroPrecedente.kmRientro) {
+              const differenza = parseFloat(registro.kmPartenza) - parseFloat(registroPrecedente.kmRientro);
+              
+              if (differenza > 0) {
+                // KM non tracciati
+                problemi.push({
+                  data: registro.data,
+                  mezzo: registro.mezzo,
+                  giro: registro.giro,
+                  tipo: 'non-tracciati',
+                  messaggio: `🔴 +${differenza.toFixed(0)} km mancanti`,
+                  km: differenza,
+                  gravita: 3
+                });
+              } else if (differenza < 0) {
+                // KM scalati (IMPOSSIBILE!)
+                problemi.push({
+                  data: registro.data,
+                  mezzo: registro.mezzo,
+                  giro: registro.giro,
+                  tipo: 'scalati',
+                  messaggio: `🔴 ${differenza.toFixed(0)} km SCALATI ⚠️`,
+                  km: Math.abs(differenza),
+                  gravita: 4
+                });
+              }
+            }
+          }
+        });
+      });
+
+      // Ordina per gravità e data
+      problemi.sort((a, b) => b.gravita - a.gravita || new Date(b.data) - new Date(a.data));
+
+      // Calcola totale KM problematici
+      const kmProblematici = problemi
+        .filter(p => p.km)
+        .reduce((sum, p) => sum + p.km, 0);
+
+      // Consegne oggi
+      const consegneOggi = risultatiAnalisi.filter(c => 
+        c.dataConsegna === oggi || c.dataConsegnaRichiesta === oggi
+      );
+      const consegneCompletateOggi = consegneOggi.filter(c => c.consegnaEffettuata).length;
+
+      return (
+        <>
+          {/* CARD STATISTICHE */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="bg-white p-4 rounded-lg shadow-md border-l-4 border-blue-500">
+              <p className="text-xs text-gray-600 uppercase">KM Totali (periodo)</p>
+              <p className="text-2xl font-bold text-gray-900 mt-1">{kmTotaliPeriodo.toFixed(0)} km</p>
+            </div>
+
+            <div className="bg-white p-4 rounded-lg shadow-md border-l-4 border-green-500">
+              <p className="text-xs text-gray-600 uppercase">KM Oggi</p>
+              <p className="text-2xl font-bold text-gray-900 mt-1">{kmOggi.toFixed(0)} km</p>
+            </div>
+
+            <div className={`bg-white p-4 rounded-lg shadow-md border-l-4 ${kmProblematici > 0 ? 'border-red-500' : 'border-green-500'}`}>
+              <p className="text-xs text-gray-600 uppercase">KM Problematici</p>
+              <p className={`text-2xl font-bold mt-1 ${kmProblematici > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                {kmProblematici > 0 ? `⚠️ ${kmProblematici.toFixed(0)} km` : '✅ 0 km'}
+              </p>
+            </div>
+
+            <div className="bg-white p-4 rounded-lg shadow-md border-l-4 border-purple-500">
+              <p className="text-xs text-gray-600 uppercase">Consegne Oggi</p>
+              <p className="text-2xl font-bold text-gray-900 mt-1">{consegneCompletateOggi}/{consegneOggi.length}</p>
+            </div>
+          </div>
+
+          {/* LISTA PROBLEMI COMPATTA */}
+          {problemi.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-lg shadow-md overflow-hidden">
+              <div className="bg-red-600 text-white px-4 py-3 flex items-center gap-2">
+                <span className="text-xl">⚠️</span>
+                <h3 className="font-bold">PROBLEMI RILEVATI: {problemi.length}</h3>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-red-100">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-semibold text-gray-700">Data</th>
+                      <th className="px-4 py-2 text-left font-semibold text-gray-700">Mezzo</th>
+                      <th className="px-4 py-2 text-center font-semibold text-gray-700">Giro</th>
+                      <th className="px-4 py-2 text-left font-semibold text-gray-700">Problema</th>
+                      <th className="px-4 py-2 text-center font-semibold text-gray-700">Azione</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-200">
+                    {problemi.map((problema, index) => (
+                      <tr key={index} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {new Date(problema.data).toLocaleDateString('it-IT')}
+                        </td>
+                        <td className="px-4 py-3 font-medium">{problema.mezzo}</td>
+                        <td className="px-4 py-3 text-center">{problema.giro}</td>
+                        <td className="px-4 py-3 font-medium">{problema.messaggio}</td>
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            onClick={() => {
+                              setFiltriAnalisi({
+                                ...filtriAnalisi,
+                                dataInizio: problema.data,
+                                dataFine: problema.data,
+                                mezzo: problema.mezzo
+                              });
+                              setTimeout(() => {
+                                const elemento = document.getElementById(`giro-${problema.giro}`);
+                                if (elemento) {
+                                  elemento.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                  elemento.classList.add('animate-pulse');
+                                  setTimeout(() => elemento.classList.remove('animate-pulse'), 3000);
+                                }
+                              }, 100);
+                            }}
+                            className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 text-xs font-medium"
+                          >
+                            Vai →
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-gray-50 px-4 py-2 text-xs text-gray-600 border-t">
+                <strong>Legenda:</strong> 
+                🔴 +XX km = Chilometri non tracciati | 
+                🔴 -XX km SCALATI = ERRORE (impossibile!) | 
+                🟡 = Dato mancante
+              </div>
+            </div>
+          )}
+        </>
+      );
+    })()}
+
     {/* Lista Giri */}
     <div className="space-y-4">
       {['1', '2', '3'].map(numeroGiro => {
-        // Filtra consegne per questo giro
         const consegneGiro = risultatiAnalisi.filter(c => 
           c.giro1 === numeroGiro && 
           (!filtriAnalisi.mezzo || c.mezzo === filtriAnalisi.mezzo)
@@ -1448,24 +1666,21 @@ const GestioneMagazzino = () => {
 
         if (consegneGiro.length === 0) return null;
 
-        // Prendi il mezzo del giro (dal primo record)
         const mezzoGiro = consegneGiro[0]?.mezzo;
         const dataGiro = consegneGiro[0]?.dataConsegna || consegneGiro[0]?.dataConsegnaRichiesta;
 
-        // Trova la registrazione KM per questo giro
         const registroKm = registriKm.find(r => 
           r.giro === numeroGiro && 
           r.mezzo === mezzoGiro && 
           r.data === dataGiro
         );
 
-        // Calcola KM non tracciati
         let kmNonTracciati = 0;
         let warning = false;
         let ultimoRientro = null;
+        let kmScalati = false;
 
         if (registroKm?.kmPartenza && mezzoGiro && dataGiro) {
-          // Trova l'ultimo rientro dello stesso mezzo in una data precedente
           const registriPrecedenti = registriKm
             .filter(r => r.mezzo === mezzoGiro && r.data < dataGiro && r.kmRientro)
             .sort((a, b) => new Date(b.data) - new Date(a.data));
@@ -1473,7 +1688,13 @@ const GestioneMagazzino = () => {
           if (registriPrecedenti.length > 0) {
             ultimoRientro = registriPrecedenti[0];
             kmNonTracciati = parseFloat(registroKm.kmPartenza) - parseFloat(ultimoRientro.kmRientro);
-            warning = kmNonTracciati > 0;
+            
+            if (kmNonTracciati > 0) {
+              warning = true;
+            } else if (kmNonTracciati < 0) {
+              warning = true;
+              kmScalati = true;
+            }
           }
         }
 
@@ -1482,8 +1703,11 @@ const GestioneMagazzino = () => {
           : '---';
 
         return (
-          <div key={numeroGiro} className="bg-white rounded-lg shadow-md overflow-hidden">
-            {/* Header Giro */}
+          <div 
+            key={numeroGiro} 
+            id={`giro-${numeroGiro}`}
+            className="bg-white rounded-lg shadow-md overflow-hidden"
+          >
             <div className="bg-blue-600 text-white px-4 py-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -1502,7 +1726,6 @@ const GestioneMagazzino = () => {
               </div>
             </div>
 
-            {/* Registrazione KM del Giro */}
             <div className="bg-gray-50 border-b p-4">
               <h4 className="font-bold text-gray-800 mb-3">📍 Chilometraggio Giro</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1575,33 +1798,50 @@ const GestioneMagazzino = () => {
                 </div>
               </div>
 
-              {/* Warning KM Non Tracciati */}
               {warning && (
                 <div className="mt-3 bg-red-50 border-l-4 border-red-500 p-4 rounded">
                   <div className="flex items-center gap-3">
                     <span className="text-3xl">⚠️</span>
                     <div>
-                      <p className="font-bold text-red-700 text-lg">
-                        {kmNonTracciati.toFixed(0)} KM NON TRACCIATI
-                      </p>
-                      <p className="text-sm text-red-600 mt-1">
-                        Ultimo rientro del mezzo {mezzoGiro}: <strong>{ultimoRientro.kmRientro} km</strong> il {new Date(ultimoRientro.data).toLocaleDateString('it-IT')}
-                      </p>
-                      <p className="text-sm text-red-600">
-                        Partenza attuale: <strong>{registroKm.kmPartenza} km</strong>
-                      </p>
+                      {kmScalati ? (
+                        <>
+                          <p className="font-bold text-red-700 text-lg">
+                            {Math.abs(kmNonTracciati).toFixed(0)} KM SCALATI - ERRORE!
+                          </p>
+                          <p className="text-sm text-red-600 mt-1">
+                            ⚠️ IMPOSSIBILE: Il contachilometri non può tornare indietro!
+                          </p>
+                          <p className="text-sm text-red-600">
+                            Ultimo rientro: <strong>{ultimoRientro.kmRientro} km</strong> → 
+                            Partenza attuale: <strong>{registroKm.kmPartenza} km</strong>
+                          </p>
+                          <p className="text-sm text-red-600 mt-1">
+                            💡 Controlla se hai invertito i dati o se il mezzo è cambiato.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-bold text-red-700 text-lg">
+                            {kmNonTracciati.toFixed(0)} KM NON TRACCIATI
+                          </p>
+                          <p className="text-sm text-red-600 mt-1">
+                            Ultimo rientro del mezzo {mezzoGiro}: <strong>{ultimoRientro.kmRientro} km</strong> il {new Date(ultimoRientro.data).toLocaleDateString('it-IT')}
+                          </p>
+                          <p className="text-sm text-red-600">
+                            Partenza attuale: <strong>{registroKm.kmPartenza} km</strong>
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Lista Consegne del Giro */}
             <div className="divide-y">
               {consegneGiro.map(consegna => (
                 <div key={consegna.id} className="p-4 hover:bg-gray-50 transition-colors">
                   <div className="flex items-start gap-4">
-                    {/* Checkbox Grande */}
                     <div className="flex items-center pt-1">
                       <input
                         type="checkbox"
@@ -1618,7 +1858,6 @@ const GestioneMagazzino = () => {
                       />
                     </div>
 
-                    {/* Info Consegna */}
                     <div className="flex-1">
                       <div className="flex items-start justify-between">
                         <div>
@@ -1631,7 +1870,6 @@ const GestioneMagazzino = () => {
                           </div>
                         </div>
 
-                        {/* Badge Stato */}
                         <span className={`px-3 py-1 rounded-full text-sm font-medium whitespace-nowrap ${
                           consegna.consegnaEffettuata 
                             ? 'bg-green-100 text-green-800' 
@@ -1642,7 +1880,6 @@ const GestioneMagazzino = () => {
                       </div>
                     </div>
 
-                    {/* Pulsante Modifica */}
                     <button
                       onClick={() => openModal('consegna', consegna)}
                       className="px-3 py-2 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
@@ -1658,7 +1895,6 @@ const GestioneMagazzino = () => {
         );
       })}
 
-      {/* Messaggio se non ci sono consegne */}
       {risultatiAnalisi.length === 0 && (
         <div className="bg-white rounded-lg shadow-md p-8 text-center text-gray-500">
           <Truck className="w-16 h-16 mx-auto mb-4 text-gray-300" />
