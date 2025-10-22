@@ -405,6 +405,7 @@ const GestioneMagazzino = () => {
           fasciaOrariaRichiesta: '',
           pedaneIntere: '',
           autista: '',
+          mezzo: '',
           giro1: '',
           giro2: '',
           dataConsegna: '',
@@ -1098,6 +1099,7 @@ const GestioneMagazzino = () => {
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Fascia Oraria Richiesta</th>
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Pedane Intere</th>
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Autista</th>
+                  <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Mezzo</th>
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Giro 1</th>
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Giro 2</th>
                   <th className="text-left p-3 whitespace-nowrap font-semibold text-gray-700">Data Consegna</th>
@@ -1704,6 +1706,22 @@ const GestioneMagazzino = () => {
                   </select>
                 </div>
 
+                <div>
+                   <label className="block text-sm font-medium text-gray-700 mb-1">Mezzo</label>
+                   <select
+                  value={formData.mezzo || ''}
+                   onChange={(e) => setFormData({...formData, mezzo: e.target.value})}
+                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  >
+                 <option value="">Seleziona mezzo</option>
+                   {mezzi.map(m => (
+                   <option key={m.id} value={m.targa}>
+                  {m.targa} - {m.modello} ({m.stato})
+                   </option>
+                  ))}
+                  </select>
+                 </div>
+
                 {/* Filtro Cliente */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Cliente</label>
@@ -1970,6 +1988,7 @@ const GestioneMagazzino = () => {
                           <td className="p-3 font-medium">{c.cliente}</td>
                           <td className="p-3">{c.destinatario}</td>
                           <td className="p-3">{c.autista || '-'}</td>
+                          <td className="p-3">{c.mezzo || '-'}</td>
                           <td className="p-3">{c.pedaneDaConsegnare || '-'}</td>
                           <td className="p-3">{c.giro1 || c.giro2 || '-'}</td>
                           <td className="p-3">
@@ -2139,6 +2158,22 @@ const GestioneMagazzino = () => {
                         ))}
                       </select>
                     </div>
+
+                    <div>
+  <label className="block text-sm font-medium text-gray-700 mb-1">Mezzo</label>
+  <select
+    value={formData.mezzo || ''}
+    onChange={(e) => setFormData({...formData, mezzo: e.target.value})}
+    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+  >
+    <option value="">Seleziona mezzo</option>
+    {mezzi.map(m => (
+      <option key={m.id} value={m.targa}>
+        {m.targa} - {m.modello} ({m.stato})
+      </option>
+    ))}
+  </select>
+</div>
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Giro</label>
