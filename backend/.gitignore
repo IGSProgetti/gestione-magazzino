@@ -1,0 +1,19 @@
+# Dipendenze
+node_modules/
+
+# File di ambiente con credenziali sensibili
+.env
+
+# Log
+*.log
+npm-debug.log*
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
