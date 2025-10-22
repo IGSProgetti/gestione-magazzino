@@ -17,6 +17,7 @@ const GestioneMagazzino = () => {
   const [autisti, setAutisti] = useState([]);
   const [prodotti, setProdotti] = useState([]);
   const [listiniPersonalizzati, setListiniPersonalizzati] = useState([]);
+  const [registriKm, setRegistriKm] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState('');
@@ -58,6 +59,7 @@ const GestioneMagazzino = () => {
       const savedAutisti = localStorage.getItem('autisti');
       const savedProdotti = localStorage.getItem('prodotti');
       const savedListini = localStorage.getItem('listiniPersonalizzati');
+      const savedRegistriKm = localStorage.getItem('registriKm');
 
       if (savedCurrentUser) setCurrentUser(JSON.parse(savedCurrentUser));
       
@@ -115,6 +117,9 @@ const GestioneMagazzino = () => {
       }
 
       if (savedListini) setListiniPersonalizzati(JSON.parse(savedListini));
+      
+
+      if (savedRegistriKm) setRegistriKm(JSON.parse(savedRegistriKm));
     };
     loadData();
   }, []);
@@ -128,6 +133,7 @@ const GestioneMagazzino = () => {
   useEffect(() => { localStorage.setItem('autisti', JSON.stringify(autisti)); }, [autisti]);
   useEffect(() => { localStorage.setItem('prodotti', JSON.stringify(prodotti)); }, [prodotti]);
   useEffect(() => { localStorage.setItem('listiniPersonalizzati', JSON.stringify(listiniPersonalizzati)); }, [listiniPersonalizzati]);
+  useEffect(() => { localStorage.setItem('registriKm', JSON.stringify(registriKm)); }, [registriKm]);
 
   // Funzioni Auth
   const handleLogin = (e) => {
@@ -902,6 +908,7 @@ const GestioneMagazzino = () => {
             {[
               { id: 'dashboard', label: 'Dashboard', icon: BarChart3, show: true },
               { id: 'consegne', label: 'Consegne', icon: Truck, show: true },
+              { id: 'gestione-consegne', label: 'Gestione Consegne', icon: Truck, show: currentUser.role === 'Admin' || currentUser.role === 'Operatore Consegne' },
               { id: 'clienti', label: 'Clienti', icon: Users, show: true },
               { id: 'mezzi', label: 'Mezzi', icon: Car, show: true },
               { id: 'autisti', label: 'Autisti', icon: Users, show: true },
@@ -1390,6 +1397,279 @@ const GestioneMagazzino = () => {
     </div>
   </div>
 )}
+
+
+{/* GESTIONE CONSEGNE */}
+{activeTab === 'gestione-consegne' && (
+  <div className="space-y-4">
+    <div className="flex justify-between items-center">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-800">Gestione Consegne Operative</h2>
+        <p className="text-sm text-gray-600 mt-1">Traccia consegne e chilometraggio per giro</p>
+      </div>
+    </div>
+
+    {/* Filtro Data */}
+    <div className="bg-white p-4 rounded-lg shadow-md">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Data Consegna</label>
+          <input
+            type="date"
+            value={filtriAnalisi.dataInizio || ''}
+            onChange={(e) => setFiltriAnalisi({...filtriAnalisi, dataInizio: e.target.value, dataFine: e.target.value})}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Mezzo</label>
+          <select
+            value={filtriAnalisi.mezzo}
+            onChange={(e) => setFiltriAnalisi({...filtriAnalisi, mezzo: e.target.value})}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="">Tutti i mezzi</option>
+            {mezzi.map(m => (
+              <option key={m.id} value={m.targa}>{m.targa} - {m.modello}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </div>
+
+    {/* Lista Giri */}
+    <div className="space-y-4">
+      {['1', '2', '3'].map(numeroGiro => {
+        // Filtra consegne per questo giro
+        const consegneGiro = risultatiAnalisi.filter(c => 
+          c.giro1 === numeroGiro && 
+          (!filtriAnalisi.mezzo || c.mezzo === filtriAnalisi.mezzo)
+        );
+
+        if (consegneGiro.length === 0) return null;
+
+        // Prendi il mezzo del giro (dal primo record)
+        const mezzoGiro = consegneGiro[0]?.mezzo;
+        const dataGiro = consegneGiro[0]?.dataConsegna || consegneGiro[0]?.dataConsegnaRichiesta;
+
+        // Trova la registrazione KM per questo giro
+        const registroKm = registriKm.find(r => 
+          r.giro === numeroGiro && 
+          r.mezzo === mezzoGiro && 
+          r.data === dataGiro
+        );
+
+        // Calcola KM non tracciati
+        let kmNonTracciati = 0;
+        let warning = false;
+        let ultimoRientro = null;
+
+        if (registroKm?.kmPartenza && mezzoGiro && dataGiro) {
+          // Trova l'ultimo rientro dello stesso mezzo in una data precedente
+          const registriPrecedenti = registriKm
+            .filter(r => r.mezzo === mezzoGiro && r.data < dataGiro && r.kmRientro)
+            .sort((a, b) => new Date(b.data) - new Date(a.data));
+          
+          if (registriPrecedenti.length > 0) {
+            ultimoRientro = registriPrecedenti[0];
+            kmNonTracciati = parseFloat(registroKm.kmPartenza) - parseFloat(ultimoRientro.kmRientro);
+            warning = kmNonTracciati > 0;
+          }
+        }
+
+        const kmPercorsi = registroKm?.kmPartenza && registroKm?.kmRientro 
+          ? (parseFloat(registroKm.kmRientro) - parseFloat(registroKm.kmPartenza)).toFixed(0)
+          : '---';
+
+        return (
+          <div key={numeroGiro} className="bg-white rounded-lg shadow-md overflow-hidden">
+            {/* Header Giro */}
+            <div className="bg-blue-600 text-white px-4 py-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Truck className="w-6 h-6" />
+                  <div>
+                    <h3 className="text-xl font-bold">GIRO {numeroGiro}</h3>
+                    <p className="text-sm text-blue-100">
+                      {mezzoGiro || 'Mezzo non assegnato'} • {consegneGiro.length} consegne
+                    </p>
+                  </div>
+                </div>
+                <div className="bg-blue-700 px-4 py-2 rounded-lg">
+                  <p className="text-xs text-blue-200">KM Percorsi</p>
+                  <p className="text-2xl font-bold">{kmPercorsi} km</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Registrazione KM del Giro */}
+            <div className="bg-gray-50 border-b p-4">
+              <h4 className="font-bold text-gray-800 mb-3">📍 Chilometraggio Giro</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">KM Partenza dal Magazzino</label>
+                  <input
+                    type="number"
+                    value={registroKm?.kmPartenza || ''}
+                    onChange={(e) => {
+                      const newKm = e.target.value;
+                      const existing = registriKm.find(r => 
+                        r.giro === numeroGiro && r.mezzo === mezzoGiro && r.data === dataGiro
+                      );
+                      
+                      if (existing) {
+                        setRegistriKm(registriKm.map(r => 
+                          r.giro === numeroGiro && r.mezzo === mezzoGiro && r.data === dataGiro
+                            ? {...r, kmPartenza: newKm}
+                            : r
+                        ));
+                      } else {
+                        setRegistriKm([...registriKm, {
+                          id: Date.now(),
+                          giro: numeroGiro,
+                          mezzo: mezzoGiro,
+                          data: dataGiro,
+                          kmPartenza: newKm,
+                          kmRientro: '',
+                          operatore: currentUser.username
+                        }]);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    placeholder="es: 15000"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">KM Rientro al Magazzino</label>
+                  <input
+                    type="number"
+                    value={registroKm?.kmRientro || ''}
+                    onChange={(e) => {
+                      const newKm = e.target.value;
+                      const existing = registriKm.find(r => 
+                        r.giro === numeroGiro && r.mezzo === mezzoGiro && r.data === dataGiro
+                      );
+                      
+                      if (existing) {
+                        setRegistriKm(registriKm.map(r => 
+                          r.giro === numeroGiro && r.mezzo === mezzoGiro && r.data === dataGiro
+                            ? {...r, kmRientro: newKm}
+                            : r
+                        ));
+                      } else {
+                        setRegistriKm([...registriKm, {
+                          id: Date.now(),
+                          giro: numeroGiro,
+                          mezzo: mezzoGiro,
+                          data: dataGiro,
+                          kmPartenza: '',
+                          kmRientro: newKm,
+                          operatore: currentUser.username
+                        }]);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    placeholder="es: 15045"
+                  />
+                </div>
+              </div>
+
+              {/* Warning KM Non Tracciati */}
+              {warning && (
+                <div className="mt-3 bg-red-50 border-l-4 border-red-500 p-4 rounded">
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">⚠️</span>
+                    <div>
+                      <p className="font-bold text-red-700 text-lg">
+                        {kmNonTracciati.toFixed(0)} KM NON TRACCIATI
+                      </p>
+                      <p className="text-sm text-red-600 mt-1">
+                        Ultimo rientro del mezzo {mezzoGiro}: <strong>{ultimoRientro.kmRientro} km</strong> il {new Date(ultimoRientro.data).toLocaleDateString('it-IT')}
+                      </p>
+                      <p className="text-sm text-red-600">
+                        Partenza attuale: <strong>{registroKm.kmPartenza} km</strong>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Lista Consegne del Giro */}
+            <div className="divide-y">
+              {consegneGiro.map(consegna => (
+                <div key={consegna.id} className="p-4 hover:bg-gray-50 transition-colors">
+                  <div className="flex items-start gap-4">
+                    {/* Checkbox Grande */}
+                    <div className="flex items-center pt-1">
+                      <input
+                        type="checkbox"
+                        checked={consegna.consegnaEffettuata}
+                        onChange={(e) => {
+                          const updated = consegne.map(c => 
+                            c.id === consegna.id 
+                              ? {...c, consegnaEffettuata: e.target.checked}
+                              : c
+                          );
+                          setConsegne(updated);
+                        }}
+                        className="w-6 h-6 text-green-600 rounded focus:ring-2 focus:ring-green-500 cursor-pointer"
+                      />
+                    </div>
+
+                    {/* Info Consegna */}
+                    <div className="flex-1">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <h4 className="font-bold text-gray-900 text-lg">{consegna.cliente}</h4>
+                          <p className="text-sm text-gray-600 mt-1">{consegna.destinatario}</p>
+                          <div className="flex flex-wrap gap-4 mt-2 text-sm text-gray-600">
+                            <span><strong>Autista:</strong> {consegna.autista || 'Non assegnato'}</span>
+                            <span><strong>Pedane:</strong> {consegna.pedaneDaConsegnare}</span>
+                            <span><strong>Orario:</strong> {consegna.fasciaOrariaRichiesta || 'Da definire'}</span>
+                          </div>
+                        </div>
+
+                        {/* Badge Stato */}
+                        <span className={`px-3 py-1 rounded-full text-sm font-medium whitespace-nowrap ${
+                          consegna.consegnaEffettuata 
+                            ? 'bg-green-100 text-green-800' 
+                            : 'bg-yellow-100 text-yellow-800'
+                        }`}>
+                          {consegna.consegnaEffettuata ? '✓ Completata' : '⏳ Da fare'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Pulsante Modifica */}
+                    <button
+                      onClick={() => openModal('consegna', consegna)}
+                      className="px-3 py-2 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
+                      title="Modifica consegna"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Messaggio se non ci sono consegne */}
+      {risultatiAnalisi.length === 0 && (
+        <div className="bg-white rounded-lg shadow-md p-8 text-center text-gray-500">
+          <Truck className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+          <p className="text-lg">Nessuna consegna trovata per i filtri selezionati</p>
+        </div>
+      )}
+    </div>
+  </div>
+)}
+
+
 
         {/* Clienti */}
         {activeTab === 'clienti' && (
@@ -2249,6 +2529,7 @@ const GestioneMagazzino = () => {
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
+                    
                   </div>
 
                   {/* SEZIONE PRODOTTI ORDINATI */}
@@ -2704,6 +2985,7 @@ const GestioneMagazzino = () => {
                       >
                         <option value="Admin">Admin</option>
                         <option value="Operatore">Operatore</option>
+                        <option value="Operatore Consegne">Operatore Consegne</option>
                         <option value="Utente Base">Utente Base</option>
                       </select>
                     </div>
